@@ -54,6 +54,11 @@ function readGenerated(dir, docType) {
   return fs.readFileSync(path.join(dir, 'docs', 'generated', `${docType}.md`), 'utf8');
 }
 
+/** The state file a scan or generate leaves in the project. */
+function readState(dir) {
+  return JSON.parse(fs.readFileSync(path.join(dir, '.vibe-doc', 'state.json'), 'utf8'));
+}
+
 /** Split a generated doc into its `## ` sections: { heading: body }. */
 function sections(markdown) {
   const out = {};
@@ -88,6 +93,7 @@ module.exports = {
   removeProject,
   vibeDoc,
   readGenerated,
+  readState,
   sections,
   markerOf,
   visibleText,
