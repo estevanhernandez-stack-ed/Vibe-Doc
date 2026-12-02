@@ -42,7 +42,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "type-check": "tsc --noEmit",
-    "test": "npm run build && node --test test/scaffold-truth.test.js",
+    "test": "npm run build && node --test test/scaffold-truth.test.js test/scan-evidence.test.js",
     "clean": "rm -rf dist"
   },
   "dependencies": {
