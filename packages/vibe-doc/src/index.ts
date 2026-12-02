@@ -344,13 +344,16 @@ program
         }
       }
 
-      // Extract data from artifacts
-      const extractedData = extractDataForDocType(docType, state, resolvedPath);
+      // Extract data from artifacts. Values state what was read; hints are
+      // observations (file names, manifest fields) that are not answers.
+      const hints: Record<string, string> = {};
+      const extractedData = extractDataForDocType(docType, state, resolvedPath, hints);
 
       // Build render data
       const renderData: RenderData = {
         extracted: extractedData,
         user: userAnswers,
+        hints,
         metadata: {
           docType,
           generatedAt: new Date().toISOString(),

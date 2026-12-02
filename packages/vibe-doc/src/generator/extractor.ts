@@ -2,6 +2,12 @@
  * Artifact Data Extractor
  * Maps scan inventory data to template section tokens
  * Extracts rich context from project artifacts to pre-populate templates
+ *
+ * Rule: a value states only what was read (a manifest field, text copied from
+ * a file). A file name, or a word found in a workflow file, is not evidence of
+ * what the project does. Those observations go to `hints`: the renderer writes
+ * each one inside its section's NEEDS INPUT comment and keeps the section
+ * marked as needing input.
  */
 
 import * as fs from 'fs';
@@ -11,6 +17,7 @@ import { logger } from '../utils/logger';
 
 interface PackageJson {
   name?: string;
+  private?: boolean;
   description?: string;
   scripts?: Record<string, string>;
   dependencies?: Record<string, string>;
@@ -95,9 +102,76 @@ function readWorkflow(projectPath: string): string {
 }
 
 /**
+ * Paths relative to the project root, with forward slashes.
+ * A path outside the root is returned unchanged.
+ */
+function relativePaths(projectPath: string, files: string[]): string[] {
+  return files.map((f) => {
+    const rel = path.relative(projectPath, f);
+    return rel.startsWith('..') || path.isAbsolute(rel) ? f : rel.replace(/\\/g, '/');
+  });
+}
+
+/**
+ * Source files whose project-relative path matches a name pattern.
+ * Names only: no file content is read, so the result is an observation.
+ */
+function sourceFilesNamedLike(state: VibedocState, projectPath: string, pattern: RegExp): string[] {
+  return relativePaths(projectPath, state.artifactInventory.categories.sourceCode.files).filter((f) =>
+    pattern.test(f.toLowerCase())
+  );
+}
+
+/**
+ * List files for a hint: up to five names, then a count of the rest.
+ */
+function listFiles(files: string[]): string {
+  const shown = files.slice(0, 5).map((f) => `\`${f}\``).join(', ');
+  return files.length > 5 ? `${shown} and ${files.length - 5} more` : shown;
+}
+
+/**
+ * Hint for a file-name match: says what the names contain and that nothing
+ * was read.
+ */
+function fileNameHint(files: string[], words: string): string {
+  return `file paths containing ${words}: ${listFiles(files)} (names only, contents not read).`;
+}
+
+/**
+ * Install section for npm-style manifests. A private package gets no install
+ * line. Otherwise the line is given as the manifest's package name, which was
+ * not checked against the npm registry.
+ */
+function describeInstall(
+  pkg: PackageJson | null,
+  command: string,
+  section: string,
+  extracted: Record<string, string>,
+  hints: Record<string, string>
+): void {
+  if (!pkg?.name) return;
+  if (pkg.private) {
+    hints[section] = `package.json marks \`${pkg.name}\` as private, so no install command is given.`;
+    return;
+  }
+  extracted[section] =
+    `\`package.json\` declares the package name \`${pkg.name}\`. ` +
+    `That name was not checked against the npm registry. If the package is published under it:\n\n` +
+    `\`\`\`bash\n${command} ${pkg.name}\n\`\`\``;
+  hints[section] =
+    `package.json declares the name \`${pkg.name}\` and does not mark it private; ` +
+    `whether it is published was not checked.`;
+}
+
+/**
  * Extract Runbook sections
  */
-function extractRunbook(projectPath: string, state: VibedocState): Record<string, string> {
+function extractRunbook(
+  projectPath: string,
+  state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const pkg = readPackageJson(projectPath);
   const claude = readClaudeMd(projectPath);
   const dockerfile = readDockerfile(projectPath);
@@ -125,13 +199,10 @@ function extractRunbook(projectPath: string, state: VibedocState): Record<string
     }
   }
 
-  // health-checks: look for common patterns in code
-  const hasHealthCheck = state.artifactInventory.categories.sourceCode.files.some(f =>
-    /health|liveness|readiness|ping|status/.test(f.toLowerCase())
-  );
-  
-  if (hasHealthCheck) {
-    result['health-checks'] = 'Service includes health check endpoints. Verify via /health or /status endpoints.';
+  // health-checks: file names only, so a hint and never a claim
+  const healthFiles = sourceFilesNamedLike(state, projectPath, /health|liveness|readiness|ping|status/);
+  if (healthFiles.length > 0) {
+    hints['health-checks'] = fileNameHint(healthFiles, 'health, liveness, readiness, ping or status');
   }
 
   // common-issues: from git patterns (fix/hotfix commits are rare, but we note this)
@@ -141,11 +212,19 @@ function extractRunbook(projectPath: string, state: VibedocState): Record<string
       `git log --oneline | grep -E "^(fix|hotfix):" | head -10`;
   }
 
-  // rollback-procedure: from CI/CD config
+  // rollback-procedure: none of these signals is a procedure, so hints only
+  const rollbackSeen: string[] = [];
   if (workflow && workflow.includes('revert')) {
-    result['rollback-procedure'] = 'CI/CD pipeline includes revert capabilities. Check .github/workflows for rollback steps.';
-  } else if (dockerfile || pkg?.scripts?.deploy) {
-    result['rollback-procedure'] = 'Deployment handled via Docker/scripts. Manual rollback: revert deployment, restart service.';
+    rollbackSeen.push('a workflow file under `.github/workflows` contains the word "revert"');
+  }
+  if (dockerfile) {
+    rollbackSeen.push('a `Dockerfile` exists at the project root');
+  }
+  if (pkg?.scripts?.deploy) {
+    rollbackSeen.push(`package.json declares a \`deploy\` script: \`${pkg.scripts.deploy}\``);
+  }
+  if (rollbackSeen.length > 0) {
+    hints['rollback-procedure'] = `${rollbackSeen.join('; ')}.`;
   }
 
   // escalation-path: from CLAUDE.md team context
@@ -162,7 +241,11 @@ function extractRunbook(projectPath: string, state: VibedocState): Record<string
 /**
  * Extract ADR sections
  */
-function extractADR(projectPath: string, state: VibedocState): Record<string, string> {
+function extractADR(
+  projectPath: string,
+  state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const claude = readClaudeMd(projectPath);
   const result: Record<string, string> = {};
 
@@ -184,22 +267,19 @@ function extractADR(projectPath: string, state: VibedocState): Record<string, st
     }
   }
 
-  // consequences: from stack composition
+  // consequences: the detected stack is an observation, not a consequence
   const languages = state.artifactInventory.gitStats.mainLanguages;
   if (languages.length > 0) {
-    result['consequences'] = 
-      `Technology stack: ${languages.join(', ')}. ` +
-      `Positive: focused ecosystem. ` +
-      `Negative: limited polyglot flexibility.`;
+    hints['consequences'] = `languages detected from package manifests: ${languages.join(', ')}.`;
   }
 
-  // alternatives: from package.json dependencies (show alternatives not chosen)
+  // alternatives: declared dependencies say what was chosen, not what was weighed
   const pkg = readPackageJson(projectPath);
-  if (pkg?.dependencies) {
-    const keys = Object.keys(pkg.dependencies).slice(0, 3);
-    result['alternatives'] = 
-      `Considered alternatives before selecting current stack. ` +
-      `Current primary dependencies: ${keys.join(', ')}`;
+  const dependencies = Object.entries(pkg?.dependencies ?? {}).slice(0, 3);
+  if (dependencies.length > 0) {
+    hints['alternatives'] =
+      `package.json declares these dependencies (first ${dependencies.length}): ` +
+      `${dependencies.map(([name, version]) => `\`${name}@${version}\``).join(', ')}.`;
   }
 
   return result;
@@ -208,7 +288,11 @@ function extractADR(projectPath: string, state: VibedocState): Record<string, st
 /**
  * Extract Deployment Procedure sections
  */
-function extractDeploymentProcedure(projectPath: string, state: VibedocState): Record<string, string> {
+function extractDeploymentProcedure(
+  projectPath: string,
+  state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const pkg = readPackageJson(projectPath);
   const dockerfile = readDockerfile(projectPath);
   const workflow = readWorkflow(projectPath);
@@ -246,11 +330,16 @@ function extractDeploymentProcedure(projectPath: string, state: VibedocState): R
     }
   }
 
-  // environment-setup: from .env patterns
+  // environment-setup: a file that exists (unread) is a hint; declared scripts
+  // are stated as what the manifest declares
   if (fs.existsSync(path.join(projectPath, '.env.example'))) {
-    result['environment-setup'] = 'See .env.example for required environment variables. Copy to .env and fill in values.';
+    hints['environment-setup'] = 'a `.env.example` file exists at the project root (contents not read).';
   } else if (pkg?.scripts?.setup || pkg?.scripts?.configure) {
-    result['environment-setup'] = `Run: npm run setup (or configure script defined in package.json)`;
+    const scripts = pkg.scripts;
+    const declared = ['setup', 'configure'].filter((name) => scripts[name]);
+    result['environment-setup'] = declared
+      .map((name) => `package.json declares a \`${name}\` script. Run: npm run ${name}`)
+      .join('\n\n');
   }
 
   // testing-before-deploy: from test scripts
@@ -259,23 +348,24 @@ function extractDeploymentProcedure(projectPath: string, state: VibedocState): R
     result['testing-before-deploy'] = `Run: ${testCmd}`;
   }
 
-  // deployment-steps: from workflow
+  // deployment-steps: a word in a workflow file is a hint, not the steps
   if (workflow) {
     if (workflow.includes('deploy')) {
-      result['deployment-steps'] = 'See .github/workflows for automated deployment steps. Manual: build, test, push Docker image, apply configuration.';
+      hints['deployment-steps'] = 'a workflow file under `.github/workflows` contains the word "deploy".';
     }
   }
 
-  // post-deployment-checks: from health check patterns
-  if (state.artifactInventory.categories.sourceCode.files.some(f => /health|status|ping/.test(f.toLowerCase()))) {
-    result['post-deployment-checks'] = 'Verify: curl /health endpoint, check logs, monitor key metrics.';
+  // post-deployment-checks: file names only, so a hint and never a claim
+  const checkFiles = sourceFilesNamedLike(state, projectPath, /health|status|ping/);
+  if (checkFiles.length > 0) {
+    hints['post-deployment-checks'] = fileNameHint(checkFiles, 'health, status or ping');
   }
 
-  // rollback-procedure: from CI/CD or package scripts
+  // rollback-procedure: a declared script is stated; a word in a workflow file is a hint
   if (pkg?.scripts?.rollback) {
     result['rollback-procedure'] = `Run: npm run rollback`;
   } else if (workflow && workflow.includes('revert')) {
-    result['rollback-procedure'] = 'Revert the deployment commit and redeploy previous version.';
+    hints['rollback-procedure'] = 'a workflow file under `.github/workflows` contains the word "revert".';
   }
 
   return result;
@@ -284,39 +374,34 @@ function extractDeploymentProcedure(projectPath: string, state: VibedocState): R
 /**
  * Extract API Spec sections
  */
-function extractAPISpec(projectPath: string, state: VibedocState): Record<string, string> {
+function extractAPISpec(
+  projectPath: string,
+  state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const pkg = readPackageJson(projectPath);
   const result: Record<string, string> = {};
 
-  // base-url: from package.json config or common ports
+  // base-url: no host or port is ever read, so the manifest fields that
+  // prompted the old guess are reported as a hint
   if (pkg?.description && /api|server/i.test(pkg.description)) {
-    const port = pkg.scripts?.dev?.match(/:\d+/) ? pkg.scripts.dev.match(/:\d+/)?.[0] : ':3000';
-    result['base-url'] = `http://localhost${port}/api`;
+    hints['base-url'] = pkg.scripts?.dev
+      ? `the package.json description mentions an API or a server, and it declares a \`dev\` script: \`${pkg.scripts.dev}\`.`
+      : 'the package.json description mentions an API or a server; no host or port was read.';
   } else if (process.env.API_BASE_URL) {
     result['base-url'] = process.env.API_BASE_URL;
   }
 
-  // endpoints: from route file patterns
-  const hasRoutes = state.artifactInventory.categories.sourceCode.files.some(f =>
-    /routes?|controllers?|handlers?/.test(f.toLowerCase())
-  );
-  
-  if (hasRoutes) {
-    result['endpoints'] = 
-      'API endpoints documented in routes/controllers. ' +
-      'Common patterns: GET /users, POST /users, GET /users/:id, PUT /users/:id, DELETE /users/:id';
+  // endpoints: file names only, so a hint and never a claim
+  const routeFiles = sourceFilesNamedLike(state, projectPath, /routes?|controllers?|handlers?/);
+  if (routeFiles.length > 0) {
+    hints['endpoints'] = fileNameHint(routeFiles, 'route, controller or handler');
   }
 
-  // authentication: from common auth patterns
-  const hasAuth = state.artifactInventory.categories.sourceCode.files.some(f =>
-    /auth|middleware|jwt|passport/.test(f.toLowerCase())
-  );
-  
-  if (hasAuth) {
-    result['authentication'] = 
-      'API uses token-based authentication (JWT). ' +
-      'Include Authorization header: Bearer <token>. ' +
-      'Obtain token from /auth/login endpoint.';
+  // authentication: file names only, so a hint and never a claim
+  const authFiles = sourceFilesNamedLike(state, projectPath, /auth|middleware|jwt|passport/);
+  if (authFiles.length > 0) {
+    hints['authentication'] = fileNameHint(authFiles, 'auth, middleware, jwt or passport');
   }
 
   return result;
@@ -325,45 +410,35 @@ function extractAPISpec(projectPath: string, state: VibedocState): Record<string
 /**
  * Extract Test Plan sections
  */
-function extractTestPlan(projectPath: string, state: VibedocState): Record<string, string> {
+function extractTestPlan(
+  projectPath: string,
+  state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const pkg = readPackageJson(projectPath);
   const result: Record<string, string> = {};
 
-  // test-strategy: from test framework detection
-  let testFramework = 'unknown';
-  if (pkg?.devDependencies) {
-    if (pkg.devDependencies.jest) testFramework = 'Jest';
-    else if (pkg.devDependencies.vitest) testFramework = 'Vitest';
-    else if (pkg.devDependencies.mocha) testFramework = 'Mocha';
-    else if (pkg.devDependencies.playwright) testFramework = 'Playwright (E2E)';
+  // test-strategy: a declared framework is not a strategy, so a hint
+  const testFramework = ['jest', 'vitest', 'mocha', 'playwright'].find((name) => pkg?.devDependencies?.[name]);
+  if (testFramework) {
+    hints['test-strategy'] =
+      `package.json devDependencies declare \`${testFramework}@${pkg?.devDependencies?.[testFramework]}\`.`;
   }
 
-  if (testFramework !== 'unknown') {
-    result['test-strategy'] = 
-      `Testing framework: ${testFramework}. ` +
-      `Run: npm test. ` +
-      `Strategy: Unit tests for business logic, integration tests for APIs, E2E for critical paths.`;
-  }
-
-  // unit-tests: from test file patterns
-  const testFiles = state.artifactInventory.categories.tests.files.slice(0, 5);
+  // unit-tests: file names only, so a hint and never a claim
+  const testFiles = relativePaths(projectPath, state.artifactInventory.categories.tests.files);
   if (testFiles.length > 0) {
-    result['unit-tests'] = 
-      `Test files found: ${testFiles.length} files. ` +
-      `Pattern: *.test.ts or *.spec.ts. ` +
-      `Run: npm test`;
+    hints['unit-tests'] =
+      `${testFiles.length} file(s) named like tests (*.test.* or *.spec.*): ${listFiles(testFiles)} ` +
+      `(names only, contents not read).`;
   }
 
-  // coverage-targets: from package.json jest config
-  if (pkg && typeof pkg === 'object' && 'jest' in pkg) {
-    const jestConfig = (pkg as any).jest;
-    if (jestConfig?.collectCoverageFrom) {
-      result['coverage-targets'] = 
-        `Coverage target: ${jestConfig.coverageThreshold?.global?.lines || '80'}% lines. ` +
-        `Critical paths: all API endpoints and core business logic.`;
-    }
-  } else {
-    result['coverage-targets'] = 'Recommended: 80%+ line coverage for critical paths.';
+  // coverage-targets: only a threshold the manifest declares
+  const declaredLines = (pkg as any)?.jest?.coverageThreshold?.global?.lines;
+  if (typeof declaredLines === 'number') {
+    result['coverage-targets'] =
+      `package.json declares a Jest coverage threshold of ${declaredLines}% lines ` +
+      `(\`jest.coverageThreshold.global.lines\`).`;
   }
 
   return result;
@@ -372,29 +447,23 @@ function extractTestPlan(projectPath: string, state: VibedocState): Record<strin
 /**
  * Extract Data Model sections
  */
-function extractDataModel(projectPath: string, state: VibedocState): Record<string, string> {
+function extractDataModel(
+  projectPath: string,
+  state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const result: Record<string, string> = {};
 
-  // entity-overview: from models/schema files
-  const hasModels = state.artifactInventory.categories.sourceCode.files.some(f =>
-    /models?|schema|entities?/.test(f.toLowerCase())
-  );
-  
-  if (hasModels) {
-    result['entity-overview'] = 
-      'Project includes data models/entities. Primary entities: User, Account, Transaction, etc. ' +
-      'See models/ or schema/ directory for definitions.';
+  // entity-overview: file names only, so a hint and never a claim
+  const modelFiles = sourceFilesNamedLike(state, projectPath, /models?|schema|entities?/);
+  if (modelFiles.length > 0) {
+    hints['entity-overview'] = fileNameHint(modelFiles, 'model, schema, entity or entities');
   }
 
-  // table-schemas: from migrations or schema files
-  const hasMigrations = state.artifactInventory.categories.sourceCode.files.some(f =>
-    /migrations?|sql|schema/.test(f.toLowerCase())
-  );
-  
-  if (hasMigrations) {
-    result['table-schemas'] = 
-      'Database schema defined via migrations. ' +
-      'Check migrations/ directory for CREATE TABLE statements and schema changes.';
+  // table-schemas: file names only, so a hint and never a claim
+  const migrationFiles = sourceFilesNamedLike(state, projectPath, /migrations?|sql|schema/);
+  if (migrationFiles.length > 0) {
+    hints['table-schemas'] = fileNameHint(migrationFiles, 'migration, sql or schema');
   }
 
   return result;
@@ -403,37 +472,33 @@ function extractDataModel(projectPath: string, state: VibedocState): Record<stri
 /**
  * Extract Threat Model sections
  */
-function extractThreatModel(projectPath: string, state: VibedocState): Record<string, string> {
+function extractThreatModel(
+  projectPath: string,
+  state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const claude = readClaudeMd(projectPath);
   const result: Record<string, string> = {};
 
-  // asset-scope: from API and data patterns
-  const hasAPI = state.artifactInventory.categories.architecture.files.length > 0 ||
-    state.artifactInventory.categories.sourceCode.files.some(f => /routes?|controllers?|endpoints?/.test(f.toLowerCase()));
-  
-  const hasData = state.artifactInventory.categories.sourceCode.files.some(f =>
-    /database|db|sql|model|schema/.test(f.toLowerCase())
-  );
-
-  if (hasAPI || hasData) {
-    const assets = [];
-    if (hasAPI) assets.push('API endpoints');
-    if (hasData) assets.push('user data in database');
-    result['asset-scope'] = 
-      `Critical assets: ${assets.join(', ')}. ` +
-      `Entry points: HTTP API endpoints, database connections.`;
+  // asset-scope: file names only, so a hint and never a claim
+  const apiFiles = sourceFilesNamedLike(state, projectPath, /routes?|controllers?|endpoints?/);
+  const dataFiles = sourceFilesNamedLike(state, projectPath, /database|db|sql|model|schema/);
+  const assetsSeen: string[] = [];
+  if (apiFiles.length > 0) {
+    assetsSeen.push(fileNameHint(apiFiles, 'route, controller or endpoint'));
+  }
+  if (dataFiles.length > 0) {
+    assetsSeen.push(fileNameHint(dataFiles, 'database, db, sql, model or schema'));
+  }
+  if (assetsSeen.length > 0) {
+    hints['asset-scope'] = assetsSeen.join(' Also ');
   }
 
-  // mitigations: from auth/validation patterns
-  const hasAuth = state.artifactInventory.categories.sourceCode.files.some(f =>
-    /auth|middleware|jwt|passport|validate/.test(f.toLowerCase())
-  );
-  
-  if (hasAuth) {
-    result['mitigations'] = 
-      'Implemented: JWT authentication for API access, input validation, ' +
-      'rate limiting, HTTPS enforced. ' +
-      'Recommended: encryption at rest, audit logging, security headers.';
+  // mitigations: a file named like auth or middleware says nothing about the
+  // controls in place, so a hint and never a claim
+  const authFiles = sourceFilesNamedLike(state, projectPath, /auth|middleware|jwt|passport|validate/);
+  if (authFiles.length > 0) {
+    hints['mitigations'] = fileNameHint(authFiles, 'auth, middleware, jwt, passport or validate');
   }
 
   return result;
@@ -443,7 +508,11 @@ function extractThreatModel(projectPath: string, state: VibedocState): Record<st
  * Extract data for README template.
  * Pulls project name and description from package.json when available.
  */
-function extractReadme(projectPath: string, _state: VibedocState): Record<string, string> {
+function extractReadme(
+  projectPath: string,
+  _state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const pkg = readPackageJson(projectPath);
   const extracted: Record<string, string> = {};
   if (pkg?.name) {
@@ -453,10 +522,8 @@ function extractReadme(projectPath: string, _state: VibedocState): Record<string
     extracted.tagline = pkg.description;
     extracted.overview = pkg.description;
   }
-  // Try to surface a reasonable install command for npm packages
-  if (pkg?.name) {
-    extracted.installation = `\`\`\`bash\nnpm install ${pkg.name}\n\`\`\``;
-  }
+  // An install command only for a package the manifest does not mark private
+  describeInstall(pkg, 'npm install', 'installation', extracted, hints);
   return extracted;
 }
 
@@ -464,7 +531,11 @@ function extractReadme(projectPath: string, _state: VibedocState): Record<string
  * Extract data for Install Guide template.
  * Uses package.json engines field for Node version prerequisites.
  */
-function extractInstallGuide(projectPath: string, _state: VibedocState): Record<string, string> {
+function extractInstallGuide(
+  projectPath: string,
+  _state: VibedocState,
+  hints: Record<string, string>
+): Record<string, string> {
   const pkg = readPackageJson(projectPath);
   const extracted: Record<string, string> = {};
   const prereqParts: string[] = [];
@@ -482,9 +553,7 @@ function extractInstallGuide(projectPath: string, _state: VibedocState): Record<
   if (prereqParts.length > 0) {
     extracted.prerequisites = prereqParts.join('\n');
   }
-  if (pkg?.name) {
-    extracted.installSteps = `\`\`\`bash\nnpm install -g ${pkg.name}\n\`\`\``;
-  }
+  describeInstall(pkg, 'npm install -g', 'installSteps', extracted, hints);
   return extracted;
 }
 
@@ -535,11 +604,16 @@ function extractChangelogContributing(
 
 /**
  * Main extraction function - maps doc type to specific extractor
+ *
+ * Returns the values read for each section. Observations that are not
+ * answers (see the rule at the top of this file) are written to `hints`,
+ * keyed by section name, for the renderer to place in NEEDS INPUT comments.
  */
 export function extractDataForDocType(
   docType: string,
   state: VibedocState,
-  projectPath: string = process.cwd()
+  projectPath: string = process.cwd(),
+  hints: Record<string, string> = {}
 ): Record<string, string> {
   logger.info('Extracting data for doc type', { docType });
 
@@ -548,31 +622,31 @@ export function extractDataForDocType(
 
     switch (docType) {
       case 'runbook':
-        extracted = extractRunbook(projectPath, state);
+        extracted = extractRunbook(projectPath, state, hints);
         break;
       case 'adr':
-        extracted = extractADR(projectPath, state);
+        extracted = extractADR(projectPath, state, hints);
         break;
       case 'deployment-procedure':
-        extracted = extractDeploymentProcedure(projectPath, state);
+        extracted = extractDeploymentProcedure(projectPath, state, hints);
         break;
       case 'api-spec':
-        extracted = extractAPISpec(projectPath, state);
+        extracted = extractAPISpec(projectPath, state, hints);
         break;
       case 'test-plan':
-        extracted = extractTestPlan(projectPath, state);
+        extracted = extractTestPlan(projectPath, state, hints);
         break;
       case 'data-model':
-        extracted = extractDataModel(projectPath, state);
+        extracted = extractDataModel(projectPath, state, hints);
         break;
       case 'threat-model':
-        extracted = extractThreatModel(projectPath, state);
+        extracted = extractThreatModel(projectPath, state, hints);
         break;
       case 'readme':
-        extracted = extractReadme(projectPath, state);
+        extracted = extractReadme(projectPath, state, hints);
         break;
       case 'install-guide':
-        extracted = extractInstallGuide(projectPath, state);
+        extracted = extractInstallGuide(projectPath, state, hints);
         break;
       case 'skill-command-reference':
         extracted = extractSkillCommandReference(projectPath, state);

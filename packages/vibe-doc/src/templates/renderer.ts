@@ -11,6 +11,12 @@ import { logger } from '../utils/logger';
 export interface RenderData {
   extracted: Record<string, string>;
   user: Record<string, string>;
+  /**
+   * Observations that are not answers (file names seen, a manifest field),
+   * keyed by section name. Each is written inside the section's NEEDS INPUT
+   * comment, and that comment is always kept.
+   */
+  hints?: Record<string, string>;
   metadata: {
     docType: string;
     generatedAt: string;
@@ -101,9 +107,15 @@ export function renderTemplate(template: string, data: RenderData): string {
   }
 
   // Mark empty sections with guidance comments
+  const hintedMarkers = findHintedMarkers(template, data);
   const guidancePattern = /<!-- NEEDS INPUT: ([^-]*) -->/g;
   let guidanceIndex = 0;
   rendered = rendered.replace(guidancePattern, (match, guidance) => {
+    if (hintedMarkers.has(match)) {
+      // A section with a hint still needs input: always keep its comment.
+      guidanceIndex++;
+      return match;
+    }
     if (guidanceIndex < confidenceLevels.length) {
       const { confidence } = confidenceLevels[guidanceIndex];
       if (confidence === 'low') {
@@ -117,11 +129,47 @@ export function renderTemplate(template: string, data: RenderData): string {
     return '';
   });
 
+  // Write each hint inside its section's guidance comment
+  for (const [marker, markerWithHint] of hintedMarkers) {
+    rendered = rendered.split(marker).join(markerWithHint);
+  }
+
   // Add confidence metadata as a comment at the top
   const confidenceSummary = generateConfidenceSummary(confidenceLevels);
   rendered = addMetadataComment(rendered, data.metadata, confidenceSummary);
 
   return rendered;
+}
+
+/**
+ * Pair each hint with the NEEDS INPUT comment of its own section: the first
+ * such comment after the section's token, with no heading in between.
+ * Returns the comment as it appears in the template mapped to the same
+ * comment with the hint appended. A section the user answered gets no hint.
+ */
+function findHintedMarkers(template: string, data: RenderData): Map<string, string> {
+  const hinted = new Map<string, string>();
+
+  for (const [section, hint] of Object.entries(data.hints ?? {})) {
+    if (!hint || !hint.trim() || data.user[section]?.trim()) continue;
+
+    const tokenStarts = [`{{extracted.${section}}}`, `{{user.${section}}}`]
+      .map((token) => template.indexOf(token))
+      .filter((index) => index >= 0);
+    if (tokenStarts.length === 0) continue;
+    const tokenStart = Math.min(...tokenStarts);
+
+    const markerStart = template.indexOf('<!-- NEEDS INPUT:', tokenStart);
+    const markerEnd = markerStart < 0 ? -1 : template.indexOf('-->', markerStart);
+    if (markerEnd < 0) continue;
+    if (/^#{1,6} /m.test(template.slice(tokenStart, markerStart))) continue;
+
+    const marker = template.slice(markerStart, markerEnd + 3);
+    const safeHint = hint.trim().replace(/-->/g, '--&gt;');
+    hinted.set(marker, `${marker.slice(0, -3).trimEnd()} Observed: ${safeHint} -->`);
+  }
+
+  return hinted;
 }
 
 /**
