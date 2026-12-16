@@ -8,7 +8,6 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import { Command } from 'commander';
-import updateNotifier from 'update-notifier';
 import { logger } from './utils/logger';
 import { scan } from './scanner';
 import { readState, writeState, initState } from './state';
@@ -18,6 +17,7 @@ import { generateDocument } from './generator';
 import { RenderData, loadTemplate, listTemplates } from './templates';
 import { checkForUpdates, downloadTemplate } from './templates/registry';
 import { extractDataForDocType } from './generator/extractor';
+import { runCheck } from './checker';
 import * as ui from './utils/ui';
 import ora = require('ora');
 
@@ -31,14 +31,10 @@ const pkgVersion = pkgContents.version;
 // Runs in the background, non-blocking. If a newer version is available,
 // update-notifier prints a boxed message on the NEXT invocation.
 // Respects the NO_UPDATE_NOTIFIER env var and CI environments.
-try {
-  updateNotifier({
-    pkg: { name: pkgContents.name, version: pkgVersion },
-    updateCheckInterval: 1000 * 60 * 60 * 24, // 24 hours
-  }).notify({ defer: true, isGlobal: true });
-} catch {
-  // update-notifier failures should never block CLI usage — silently ignore
-}
+// The code is in a plain script because update-notifier is an ES module: from
+// here it would compile to require(), which throws at startup on Node 18 and
+// early Node 20 releases.
+require('../scripts/check-for-update.js')({ name: pkgContents.name, version: pkgVersion });
 
 program
   .name('vibe-doc')
@@ -287,7 +283,6 @@ program
     const threshold = parseInt(options.threshold, 10);
 
     try {
-      const { runCheck } = await import('./checker');
       const result = await runCheck(resolvedPath, { threshold });
 
       ui.printBanner(pkgVersion);

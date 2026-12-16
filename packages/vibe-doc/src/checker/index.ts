@@ -1,13 +1,13 @@
 /**
  * CI Check Logic
- * Validates that all required documentation exists and is not stale
+ * Validates that all required documentation exists, is filled in and is not stale
  */
 
 import * as path from 'path';
 import * as fs from 'fs';
 import { readState } from '../state';
 import { isStale, getStalenessInfo } from './staleness';
-import { VibedocState, GeneratedDoc } from '../state/schema';
+import { NEEDS_INPUT_MARKER } from '../gap-analyzer/tier-assigner';
 
 export interface CheckOptions {
   threshold?: number;
@@ -16,6 +16,8 @@ export interface CheckOptions {
 export interface CheckResult {
   pass: boolean;
   missing: string[];
+  /** Generated, but NEEDS INPUT markers remain: a scaffold, not documentation. */
+  unfilled: string[];
   stale: string[];
   details: string;
   exitCode: 0 | 1;
@@ -23,7 +25,7 @@ export interface CheckResult {
 
 /**
  * Run CI checks on the project
- * Verifies that all required docs exist and are not stale
+ * Verifies that all required docs exist, are filled in and are not stale
  * @param projectPath - Root path of the project
  * @param options - Check options (threshold in commits)
  * @returns CheckResult with pass/fail status and details
@@ -34,6 +36,7 @@ export async function runCheck(
 ): Promise<CheckResult> {
   const threshold = options.threshold ?? 20;
   const missing: string[] = [];
+  const unfilled: string[] = [];
   const stale: string[] = [];
 
   // Read state
@@ -42,6 +45,7 @@ export async function runCheck(
     return {
       pass: false,
       missing: [],
+      unfilled: [],
       stale: [],
       details: 'No vibe-doc state found. Run `vibe-doc scan` first.',
       exitCode: 1,
@@ -68,6 +72,13 @@ export async function runCheck(
       continue;
     }
 
+    // The scan does not count an unfilled scaffold as documentation, and
+    // neither does this check
+    if (NEEDS_INPUT_MARKER.test(fs.readFileSync(docPath, 'utf-8'))) {
+      unfilled.push(gap.docType);
+      continue;
+    }
+
     // Check staleness
     const docIsStale = await isStale(generatedDoc, projectPath, threshold);
     if (docIsStale) {
@@ -76,14 +87,15 @@ export async function runCheck(
   }
 
   // Determine pass/fail
-  const pass = missing.length === 0 && stale.length === 0;
+  const pass = missing.length === 0 && unfilled.length === 0 && stale.length === 0;
 
   // Build details message
-  const details = buildDetailsMessage(requiredGaps.length, missing, stale, threshold);
+  const details = buildDetailsMessage(requiredGaps.length, missing, unfilled, stale, threshold);
 
   return {
     pass,
     missing,
+    unfilled,
     stale,
     details,
     exitCode: pass ? 0 : 1,
@@ -96,6 +108,7 @@ export async function runCheck(
 function buildDetailsMessage(
   totalRequired: number,
   missing: string[],
+  unfilled: string[],
   stale: string[],
   threshold: number
 ): string {
@@ -111,15 +124,22 @@ function buildDetailsMessage(
     }
   }
 
+  if (unfilled.length > 0) {
+    lines.push(`\nUnfilled - NEEDS INPUT markers remain in docs/generated (${unfilled.length}):`);
+    for (const doc of unfilled) {
+      lines.push(`  - ${doc}`);
+    }
+  }
+
   if (stale.length > 0) {
-    lines.push(`\nStale - more than ${threshold} commits since generation (${stale.length}):`);
+    lines.push(`\nStale - ${threshold} or more commits since generation (${stale.length}):`);
     for (const doc of stale) {
       lines.push(`  - ${doc}`);
     }
   }
 
-  if (missing.length === 0 && stale.length === 0) {
-    lines.push(`\n✓ All required documentation is present and current`);
+  if (missing.length === 0 && unfilled.length === 0 && stale.length === 0) {
+    lines.push(`\n✓ All required documentation is present, filled in and current`);
   }
 
   return lines.join('\n');

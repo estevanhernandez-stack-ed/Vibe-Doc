@@ -22,7 +22,7 @@ Simple CI-safe validation: verify that Required documentation exists and is curr
 Execute the validation:
 
 ```bash
-cd <project-path> && npx @esthernandez/vibe-doc-cli check .
+cd <project-path> && npx @esthernandez/vibe-doc-cli@0.8.3 check .
 ```
 
 ---
@@ -61,6 +61,15 @@ Next steps:
 
 ---
 
+**What the CLI reports on a failure:** up to three lists. *Missing* means there is no
+`docs/generated/<docType>.md` that Vibe Doc generated. *Unfilled* means the file still has
+NEEDS INPUT markers. *Stale* means 20 or more commits landed since it was generated. Report
+those lists as they are. The counts and dates in the example below are illustrations: take
+yours from the CLI output and `git log`, and leave out what you did not read.
+
+If the CLI prints `Failed to check staleness`, the doc is not proven stale. Relay the
+reason it gives.
+
 **If check fails:**
 
 ```
@@ -91,9 +100,10 @@ Option 1: Quick regeneration (5-10 min)
   Run the Generate skill to refresh stale docs and create missing ones.
   
 Option 2: Manual review
-  If you've already created these docs manually (not via Vibe Doc):
-    1. Review docs/generated/ to see what exists
-    2. Run Scan skill to update your project profile
+  The check looks only at docs/generated/. A doc you wrote by hand somewhere
+  else (a root README.md, for example) still shows as missing:
+    1. Run the Generate skill for that doc type
+    2. Fill it from the doc you already have
     3. Then re-run this check
     
 Option 3: Mark as not-applicable
@@ -148,21 +158,24 @@ GitHub Actions example:
       runs-on: ubuntu-latest
       steps:
         - uses: actions/checkout@v4
+          with:
+            fetch-depth: 0   # the check counts commits, so it needs the full history
         - uses: actions/setup-node@v4
           with:
             node-version: '20'
-        - run: npm install -g @esthernandez/vibe-doc-cli
-        - run: npx @esthernandez/vibe-doc-cli check .
+        - run: npx @esthernandez/vibe-doc-cli@0.8.3 check .
           # Command exits with:
-          #   0 = all Required docs exist and current
-          #   1 = missing or stale Required docs
+          #   0 = all Required docs exist, are filled in, and are current
+          #   1 = missing, unfilled or stale Required docs
+
+Commit .vibe-doc/state.json and docs/generated/ first. The check reads both.
 ```
 
 Other CI systems (GitLab CI, CircleCI, Jenkins):
 
 ```bash
 # Run this command in your pipeline
-npx @esthernandez/vibe-doc-cli check .
+npx @esthernandez/vibe-doc-cli@0.8.3 check .
 
 # Exit codes:
 #   0 = PASS (deploy allowed)
@@ -177,14 +190,14 @@ The `check` command returns standard exit codes:
 
 | Exit Code | Meaning | Action |
 |-----------|---------|--------|
-| `0` | All Required docs exist and are current | Deployment can proceed |
-| `1` | Missing or stale Required docs | Deployment blocked; regenerate docs |
+| `0` | All Required docs exist, are filled in, and are current | Deployment can proceed |
+| `1` | Missing, unfilled or stale Required docs | Deployment blocked; fill or regenerate docs |
 
 **Use in CI conditionals:**
 
 ```yaml
 # GitHub Actions
-- run: npx @esthernandez/vibe-doc-cli check .
+- run: npx @esthernandez/vibe-doc-cli@0.8.3 check .
   continue-on-error: true  # Optional: allow preview deployments on fail
   
 - name: Report Status
@@ -273,14 +286,14 @@ The doc may be outdated, but I'm not 100% certain.
 
 **Developer before local deployment:**
 ```
-npx @esthernandez/vibe-doc-cli check .
+npx @esthernandez/vibe-doc-cli@0.8.3 check .
 # → Verify docs are current before deploying to staging
 ```
 
 **CI pipeline (on every push):**
 ```
 # Block merge if Required docs are missing
-if ! npx @esthernandez/vibe-doc-cli check .; then
+if ! npx @esthernandez/vibe-doc-cli@0.8.3 check .; then
   exit 1
 fi
 ```
@@ -288,7 +301,7 @@ fi
 **CI pipeline (allow preview on fail):**
 ```
 # Allow preview deployments, but warn on missing docs
-npx @esthernandez/vibe-doc-cli check . || true
+npx @esthernandez/vibe-doc-cli@0.8.3 check . || true
 ```
 
 **Scheduled check (weekly reminder):**

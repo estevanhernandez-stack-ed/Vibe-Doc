@@ -1,6 +1,6 @@
 {
   "name": "@esthernandez/vibe-doc-cli",
-  "version": "0.8.0",
+  "version": "0.8.3",
   "description": "AI-powered documentation gap analyzer and generator for modern codebases. Scans your project, classifies your architecture, and generates professional docs from your existing artifacts.",
   "author": "626Labs LLC",
   "license": "MIT",
@@ -30,6 +30,7 @@
     "skills",
     "commands",
     "scripts/postinstall.js",
+    "scripts/check-for-update.js",
     "scripts/atomic-append-jsonl.js",
     "scripts/atomic-write-json.js",
     ".claude-plugin",
@@ -37,13 +38,14 @@
   ],
   "scripts": {
     "postinstall": "node scripts/postinstall.js",
-    "build": "tsc && npm run build:copy-templates",
+    "build": "npm run clean && tsc && npm run build:copy-templates",
     "build:copy-templates": "node scripts/copy-templates.js",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "type-check": "tsc --noEmit",
-    "test": "npm run build && node --test test/scaffold-truth.test.js test/scan-evidence.test.js",
-    "clean": "rm -rf dist"
+    "test": "npm run build && node --test test/scaffold-truth.test.js test/scan-evidence.test.js test/check.test.js test/release-contract.test.js",
+    "prepublishOnly": "npm test",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
     "chalk": "^4.1.2",

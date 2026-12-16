@@ -1,5 +1,5 @@
 name: 'Vibe Doc Check'
-description: 'Check that required documentation exists and is current'
+description: 'Check that required documentation exists, is filled in and is current'
 
 inputs:
   threshold:
@@ -17,12 +17,15 @@ runs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '18'
+        node-version: '20'
 
     - name: Install Vibe Doc
       shell: bash
-      run: npm install -g @vibe-doc/cli
+      run: npm install -g @esthernandez/vibe-doc-cli@0.8.3
 
     - name: Run Documentation Check
       shell: bash
-      run: vibe-doc check ${{ inputs.path }} --threshold ${{ inputs.threshold }}
+      env:
+        VIBE_DOC_PATH: ${{ inputs.path }}
+        VIBE_DOC_THRESHOLD: ${{ inputs.threshold }}
+      run: vibe-doc check "$VIBE_DOC_PATH" --threshold "$VIBE_DOC_THRESHOLD"

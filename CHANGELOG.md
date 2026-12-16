@@ -7,6 +7,40 @@ All notable changes to Vibe Doc are documented here. Format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.8.3] — 2026-12-15 — Say only what was read
+
+### Fixed
+
+- **Generated docs no longer state things nobody checked.** The scaffold step matched file names and wrote sentences such as "JWT authentication is implemented". It now states only what it read. A file name match becomes a note inside the section's `NEEDS INPUT` comment.
+- **An unfilled scaffold no longer counts as documentation.** Generating five empty scaffolds used to raise coverage.
+- **`check` can pass.** It handed git a date where git expects a commit, git failed, and every generated doc was reported stale. It now counts the commits made after the doc was generated. It also fails on docs that still have `NEEDS INPUT` markers, and in a shallow clone it names the fix.
+- **The engine starts on Node 18 again.** It crashed at launch on Node 18 and on early Node 20 releases, because its update checker is an ES module.
+- **The skills run the engine version they were written for.** A bare `npx` keeps the version already in its cache, so a fixed engine never reached people who had run an older one.
+- **The GitHub Action installs the right package.** It named `@vibe-doc/cli`, which does not exist on npm, so it always failed. Its README had the wrong repository too.
+- **The guides match the engine.** They described a state file shape and a `classify` command that do not exist.
+
+### Changed
+
+- **`check` in CI needs the full git history.** Set `fetch-depth: 0` on `actions/checkout`.
+- The READMEs, the install message and the privacy page describe what the plugin does today: eleven doc types, no AI calls in the engine, the files it writes, and its two kinds of npm request.
+
+### Added
+
+- A test suite, run in CI on Ubuntu and Windows with Node 18 and 22. `npm publish` runs it first.
+- A listing icon, and a static check of skill and command frontmatter.
+
+## [0.8.2] — 2026-06-09
+
+### Fixed
+
+- The check skill's CI example installs `@esthernandez/vibe-doc-cli`, the one reference 0.8.1 missed. Plugin only: the npm package stayed at 0.8.0.
+
+## [0.8.1] — 2026-06-09
+
+### Changed
+
+- The npm package is now `@esthernandez/vibe-doc-cli`. The skills point at the new name. Plugin only: the npm package stayed at 0.8.0.
+
 ## [0.8.0] — 2026-05-23 — Disambiguate the evolve command
 
 ### Changed

@@ -102,7 +102,7 @@ def main() -> int:
     print("Upload via Cowork/Claude Desktop: Personal plugins -> + -> Create plugin")
     print()
     print("NOTE: This produces the plugin-only bundle. The Vibe Doc CLI is")
-    print("installed separately via: npm install -g @esthernandez/vibe-doc")
+    print("installed separately via: npm install -g @esthernandez/vibe-doc-cli")
     return 0
 
 

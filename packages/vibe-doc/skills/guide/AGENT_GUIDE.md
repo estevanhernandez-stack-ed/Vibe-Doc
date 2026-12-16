@@ -48,7 +48,7 @@ User: "Scan my project for documentation gaps"
 4. **If Path B (Cold start):**
    - Jump to section 3 (Run Scan)
 5. **Section 3 — Run Scan:**
-   - Execute: `cd <project-path> && npx @esthernandez/vibe-doc-cli scan .`
+   - Execute: `cd <project-path> && npx @esthernandez/vibe-doc-cli@0.8.3 scan .`
    - If fails: show error, suggest next steps, exit
    - If succeeds: proceed
 6. **Section 4 — Present Classification:**
@@ -86,7 +86,7 @@ User: "Help me generate the missing documentation"
      - Extract the "Gap Questions" section
      - Ask user those 2-3 questions
      - Save answers to temporary JSON
-     - Execute: `cd <project-path> && npx @esthernandez/vibe-doc-cli generate <docType> --format both --answers '<json>'`
+     - Execute: `cd <project-path> && npx @esthernandez/vibe-doc-cli@0.8.3 generate <docType> --format both --answers <answers.json>`
      - Parse output: show file paths, confidence per section
      - Checkpoint: approve/revise/skip
 5. **Section 7 — Completion:**
@@ -101,7 +101,7 @@ User: "Check if my documentation is current"
 
 1. **Read** `skills/check/SKILL.md`
 2. **Section 1 — Run Check:**
-   - Execute: `cd <project-path> && npx @esthernandez/vibe-doc-cli check .`
+   - Execute: `cd <project-path> && npx @esthernandez/vibe-doc-cli@0.8.3 check .`
 3. **Section 2 — Present Results:**
    - If pass: celebrate, show status, offer next steps
    - If fail: show what's missing/stale, suggest fixes
@@ -145,39 +145,37 @@ All skills operate on `.vibe-doc/state.json` in the mounted project folder.
 
 ```bash
 # Scan produces/updates:
-npx @esthernandez/vibe-doc-cli scan <path>
+npx @esthernandez/vibe-doc-cli@0.8.3 scan <path>
 
 # Generate updates:
-npx @esthernandez/vibe-doc-cli generate <docType> --format both --answers <json>
+npx @esthernandez/vibe-doc-cli@0.8.3 generate <docType> --format both --answers <answers.json>
 
 # Check reads (no modifications):
-npx @esthernandez/vibe-doc-cli check <path>
+npx @esthernandez/vibe-doc-cli@0.8.3 check <path>
 ```
 
 **State structure** (from `guide/SKILL.md`):
 ```json
 {
-  "profile": {
+  "version": "1.0.0",
+  "lastScan": "ISO8601",
+  "projectProfile": { "interviewAnswers": {}, "providedContext": "string" },
+  "artifactInventory": { "totalArtifacts": 0, "categories": {}, "gitStats": {} },
+  "classification": {
     "primaryCategory": "string",
-    "secondaryCategories": ["string"],
-    "deploymentContexts": ["string"],
-    "confidence": 0.0-1.0
+    "secondaryCategory": "string",
+    "deploymentContext": [],
+    "contextModifiers": ["string"],
+    "confidence": 0.0,
+    "rationale": "string",
+    "userConfirmed": false
   },
-  "scan": {
-    "timestamp": "ISO8601",
-    "artifacts": [],
-    "gitHistory": {},
-    "codeStructure": {}
+  "gapReport": {
+    "summary": { "docsCovered": 0, "docsPartial": 0, "docsMissing": 0, "coveragePercent": 0 },
+    "gaps": [{ "docType": "string", "tier": "required | recommended | optional", "found": 0, "missing": 0, "rationale": "string" }]
   },
-  "gaps": {
-    "required": [],
-    "recommended": [],
-    "optional": []
-  },
-  "generated": {
-    "docs": [],
-    "timestamps": {}
-  }
+  "generatedDocs": [{ "docType": "string", "generatedAt": "ISO8601", "paths": ["string"] }],
+  "history": []
 }
 ```
 
@@ -223,7 +221,7 @@ From `guide/SKILL.md`:
 
 **Code blocks:**
 ```bash
-cd /project && npx @esthernandez/vibe-doc-cli scan .
+cd /project && npx @esthernandez/vibe-doc-cli@0.8.3 scan .
 ```
 
 **Checkpoints:** Use clear formatting with options in brackets:
