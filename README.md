@@ -16,24 +16,26 @@ Vibe coding produces real artifacts fast — working code, architecture decision
 
 Vibe Doc bridges the gap. It analyzes what you've actually built, finds the documentation holes, and generates the docs you need.
 
-It generates seven core document types against the v1 standard:
+It covers eleven doc types. The seven core ones:
 
 - **Architecture Decision Record (ADR)** — why a major architectural choice was made, its context, and trade-offs. Essential for onboarding and future decisions.
 - **Runbook** — step-by-step operational procedures: deployment, incident response, disaster recovery, scaling. Keeps your ops team sane at 3am.
 - **Threat Model** — security analysis of your system. What can go wrong? What are the attack surfaces? What's the risk profile?
-- **API Specification** — OpenAPI 3.0 or equivalent. Every endpoint, schema, auth method, error code. The contract between frontend and backend.
+- **API Specification** — base URL, endpoints, request and response formats, auth, error codes. The contract between frontend and backend.
 - **Deployment Procedure** — how code gets from your laptop to production. Environments, prerequisites, rollback strategy, validation steps.
 - **Test Plan** — unit, integration, E2E coverage strategy. What gets tested, what's out of scope, how you validate quality gates.
 - **Data Model** — database schema, relationships, constraints, indexes. The shape of your state.
+
+The other four are a README, an install guide, a skill and command reference, and a changelog and contributing guide.
 
 ## How it works
 
 Vibe Doc operates in four stages:
 
 1. **Scan** — walk your codebase. Extract artifacts, identify patterns, build a project profile.
-2. **Classify** — a hybrid classifier (rules + LLM) determines your project type and architecture patterns.
-3. **Gap analysis** — cross-reference your artifacts against the 7-doc v1 standard. Generate a prioritized gap report.
-4. **Generate** — create missing docs from your existing code, configs, and conversations.
+2. **Classify** — rules determine your project type. When they are unsure, the scan says so and the plugin asks you.
+3. **Gap analysis** — cross-reference your artifacts against the docs that project type needs. Generate a prioritized gap report.
+4. **Generate** — write the missing docs from your code and configs. What the code cannot say stays marked `NEEDS INPUT` until you answer it.
 
 The dual-layer design means you get intelligent recommendations in conversations (skills) and deterministic, reproducible outputs from the CLI — CI/CD pipelines use the CLI (no conversational loop), interactive sessions use the skills (agent-interviewed, conversational fill). Both layers share the same classification engine and document templates, so you get consistent results whether you're in a conversation or running automated checks.
 
@@ -47,30 +49,31 @@ Every gap gets a priority, so you can ship after Required, improve with Recommen
 
 ### Classification system
 
-Projects vary wildly, so Vibe Doc uses a hybrid classifier:
+Projects vary wildly, so classification has two layers:
 
 - **Rules-based layer** — patterns that are obvious: Dockerfiles, package.json structure, framework detection, cloud config patterns. Fast, deterministic, no hallucination.
-- **LLM fallback** — when patterns are ambiguous or custom, ask Claude. Classifies your project type, architecture style, and risk profile based on artifacts and code structure.
+- **Confirmation in Claude Code** — the plugin shows you the result before it goes on, and asks follow-up questions when the confidence is low. The command line engine makes no AI calls: it reports the best match and its confidence.
 
 The result is a project profile that guides both gap analysis and doc generation.
 
 ### Skills and commands
 
-Four slash commands drive the conversational layer:
+Five slash commands drive the conversational layer:
 
-- `/scan` — scan your project for documentation gaps and generate a report.
-- `/generate` — generate missing documentation based on scan results.
-- `/check` — validate documentation completeness for deployment readiness.
-- `/status` — display current Vibe Doc state and recent activity.
+- `/vibe-doc:scan` — scan your project for documentation gaps and generate a report.
+- `/vibe-doc:generate` — generate missing documentation based on scan results.
+- `/vibe-doc:check` — pass or fail on the required docs: missing, unfilled or stale.
+- `/vibe-doc:status` — last scan, project type and coverage.
+- `/vibe-doc:evolve-doc` — propose changes to the plugin from your past sessions. Applies nothing on its own.
 
-The CLI mirrors the same surface for terminal and CI use:
+The CLI runs the same engine for terminal and CI use:
 
 ```bash
-npx @esthernandez/vibe-doc-cli scan        # scan and generate a gap report
-npx @esthernandez/vibe-doc-cli generate    # generate missing docs
-npx @esthernandez/vibe-doc-cli check       # check deployment readiness
-npx @esthernandez/vibe-doc-cli status      # show status
-npx @esthernandez/vibe-doc-cli templates   # view available templates
+npx @esthernandez/vibe-doc-cli@latest scan                # scan and generate a gap report
+npx @esthernandez/vibe-doc-cli@latest generate runbook    # write one doc scaffold
+npx @esthernandez/vibe-doc-cli@latest check               # fail if a required doc is missing, unfilled or stale
+npx @esthernandez/vibe-doc-cli@latest status              # show status
+npx @esthernandez/vibe-doc-cli@latest templates list      # list the doc types
 ```
 
 ## Validated on
@@ -89,7 +92,8 @@ Scanned the 626 hub.
 **Canary — track this repo's `main`:**
 
 ```text
-/plugin install vibe-doc@estevanhernandez-stack-ed/Vibe-Doc
+/plugin marketplace add estevanhernandez-stack-ed/Vibe-Doc
+/plugin install vibe-doc@vibe-doc
 ```
 
 **npm (CLI binary for terminal / CI):**

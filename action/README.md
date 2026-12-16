@@ -1,42 +1,16 @@
-# Vibe Doc Check — GitHub Action
+# Vibe Doc Check: GitHub Action
 
-Zero-config CI integration for documentation freshness. Runs `vibe-doc check` in your GitHub Actions workflow to enforce that required docs exist and haven't gone stale.
+Runs `vibe-doc check` in a workflow. The job fails when a required doc is missing, still has NEEDS INPUT markers, or is stale.
+
+## Before you add it
+
+1. Run `/vibe-doc:scan` and `/vibe-doc:generate` in the project, and fill in the docs.
+2. Commit `.vibe-doc/state.json` and `docs/generated/`. The check reads both. It does not scan.
 
 ## Usage
 
-### Basic Setup
-
-Add to any workflow file (e.g., `.github/workflows/docs.yml`):
-
 ```yaml
-- uses: 626labs/vibe-doc@v1
-```
-
-### With Custom Threshold
-
-Set staleness threshold (commits since last update):
-
-```yaml
-- uses: 626labs/vibe-doc@v1
-  with:
-    threshold: 30
-```
-
-### Custom Project Path
-
-For monorepos, specify the target directory:
-
-```yaml
-- uses: 626labs/vibe-doc@v1
-  with:
-    path: './packages/core'
-    threshold: 20
-```
-
-## Full Workflow Example
-
-```yaml
-name: Documentation Check
+name: Documentation check
 on: [push, pull_request]
 
 jobs:
@@ -44,58 +18,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: 626labs/vibe-doc@v1
+        with:
+          fetch-depth: 0
+      - uses: estevanhernandez-stack-ed/Vibe-Doc/action@v0.8.3
         with:
           threshold: 20
           path: '.'
 ```
 
-## Workflow with Scan + Check
-
-For a comprehensive documentation workflow (scan for issues, then validate):
-
-```yaml
-name: Full Documentation Pipeline
-on: [push, pull_request]
-
-jobs:
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '18'
-
-      - name: Install Vibe Doc
-        run: npm install -g @vibe-doc/cli
-
-      - name: Scan for Missing Docs
-        run: vibe-doc scan
-        continue-on-error: true
-
-      - name: Check Documentation Freshness
-        run: vibe-doc check --threshold 20
-```
+Keep `fetch-depth: 0`. The check counts the commits made since a doc was generated, so it needs the full history. In a shallow clone it fails and says so.
 
 ## Inputs
 
-| Input | Description | Required | Default |
-|-------|-------------|----------|---------|
-| `threshold` | Staleness threshold in commits | No | `20` |
-| `path` | Path to the project root | No | `.` |
+| Input | Description | Default |
+|-------|-------------|---------|
+| `threshold` | A doc is stale when this many commits landed after it was generated | `20` |
+| `path` | Path to the project root | `.` |
 
-## Outputs
+## Result
 
-None. The action fails the workflow if checks don't pass (exit code 1).
+- **Exit 0:** all required docs exist, are filled in and are current.
+- **Exit 1:** at least one is missing, unfilled or stale, or there is no scan state.
 
-## Exit Codes
-
-- **0**: All checks passed
-- **1**: Documentation stale or missing
-
-## Requirements
-
-- Node.js 18+ (automatically set up by the action)
-- Git repository with commit history
-- `vibe-doc` configuration in your project (`.vibe-doc.config.js` or similar)
+The action installs Node.js 20 and `@esthernandez/vibe-doc-cli@0.8.3`.

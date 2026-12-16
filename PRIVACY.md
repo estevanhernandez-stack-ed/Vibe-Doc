@@ -1,7 +1,7 @@
 # Privacy Policy — Vibe Doc
 
-**Effective:** 2026-04-28
-**Plugin:** vibe-doc (npm: `@esthernandez/vibe-doc`)
+**Effective:** 2026-12-15
+**Plugin:** vibe-doc (npm: `@esthernandez/vibe-doc-cli`)
 **Author:** 626Labs LLC
 
 ## Summary
@@ -20,26 +20,38 @@ All on your local filesystem:
   files; writes only happen in the locations below.
 - `.vibe-doc/state.json` — the per-project scan output (classification,
   artifact inventory, gap report). Written into the project directory you
-  ran the scan on. Local only.
+  ran the scan on. It lists file paths from that project as full paths on
+  your machine, so look at it before you commit it to a public repository.
+- `.vibe-doc/intake-profile.json` — your answers to the scan's context
+  questions, when you choose to answer them. Local only.
 - **Generated documentation** — when you opt into doc generation, the
-  produced `.md` files (runbook, threat-model, ADRs, etc.) are written
-  into the project's `docs/` directory or wherever you point them. Local
-  only.
+  produced `.md` and `.docx` files (runbook, threat-model, ADRs, etc.) are
+  written into the project's `docs/generated/` directory, with older
+  versions in `docs/generated/.history/`. Local only.
 - `~/.claude/profiles/builder.json` — the unified builder profile (shared
   with other 626Labs plugins). Vibe Doc reads it for persona /
   preferences, and updates the `plugins.vibe-doc` namespace with
   scan-completion metadata (last scan project, scan count, last
   classification). Local only.
+- `~/.claude/plugins/data/vibe-doc/` — session logs, friction notes and,
+  only if you approve an entry, `community-signals.jsonl`. They record the
+  command, the project folder and notes about the run. `/vibe-doc:evolve-doc`
+  reads them. Local only: nothing sends them anywhere.
 
 ## What the plugin transmits
 
-One class of outbound network call: **`update-notifier`** checks the
-public npm registry for newer versions of `@esthernandez/vibe-doc` and
-displays a one-line "update available" banner if one exists. This is the
+Two kinds of outbound network call, both to the public npm registry.
+
+**`npx`** downloads the engine, `@esthernandez/vibe-doc-cli`, the first
+time a skill runs a given version. npm then keeps a local copy.
+
+**`update-notifier`** checks once a day for a newer version of
+`@esthernandez/vibe-doc-cli` and displays an "update available" banner if
+one exists. Set `NO_UPDATE_NOTIFIER=1` to turn it off. This is the
 same kind of call that any npm-installed CLI with `update-notifier` makes
 — your machine asks npm's public registry whether you're behind. 626Labs
 does not operate the npm registry and does not receive any data from
-this call.
+these calls.
 
 ## What the plugin does NOT do
 

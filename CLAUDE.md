@@ -5,7 +5,7 @@
 ## Tech Stack & Voice
 
 - **Stack:** TypeScript (strict) + Node.js ≥18. npm workspaces monorepo. Commander for CLI surface, fast-glob + simple-git for scan, marked + docx for generation, chalk + ora + cli-table3 for terminal UI, update-notifier for upgrade nudges.
-- **Distribution surfaces:** (1) npm `@esthernandez/vibe-doc` — global CLI binary for terminals + CI; (2) Claude marketplace `estevanhernandez-stack-ed/vibe-plugins` — slash commands `/scan`, `/generate`, `/check`, `/status`; (3) `.plugin` archives in `bundles/` — manual upload path (currently unstable in Cowork; not the recommended surface); (4) `action/action.yml` — GitHub Action wrapper around `vibe-doc check`.
+- **Distribution surfaces:** (1) npm `@esthernandez/vibe-doc-cli` — global CLI binary for terminals + CI; (2) Claude marketplace `estevanhernandez-stack-ed/vibe-plugins` — slash commands `/scan`, `/generate`, `/check`, `/status`; (3) `.plugin` archives in `bundles/` — manual upload path (currently unstable in Cowork; not the recommended surface); (4) `action/action.yml` — GitHub Action wrapper around `vibe-doc check`.
 - **Brand:** Cyan `#17d4fa` + magenta `#f22f89`, always paired. Navy `#0f1f31` field. Space Grotesk display, Inter body, JetBrains Mono code/meta (uppercase + 0.12em tracking on small labels).
 - **Voice:** Builder-to-builder, second person, sentence case. No "empower / leverage / seamlessly / unlock / unleash." Em-dashes minimal; commas, periods, colons by default. No emoji in UI copy or marketing surfaces. Tagline: *Imagine Something Else.*
 
@@ -64,9 +64,10 @@ Vibe Doc is a **dual-layer** plugin: the same classification engine and template
 | Build the CLI | `cd packages/vibe-doc && npm run build` (runs `tsc` then `copy-templates.js`) |
 | Type-check without emitting | `cd packages/vibe-doc && npm run type-check` |
 | Run the CLI locally during dev | `cd packages/vibe-doc && npm run dev -- <subcommand>` (uses `tsx watch`) |
-| Bump the version | Edit `packages/vibe-doc/package.json` AND `packages/vibe-doc/.claude-plugin/plugin.json` together — they must stay in sync |
+| Bump the version | Edit `packages/vibe-doc/package.json` AND `packages/vibe-doc/.claude-plugin/plugin.json` together, then every `@esthernandez/vibe-doc-cli@X.Y.Z` in `skills/`, `commands/` and `action/`. `test/release-contract.test.js` fails until they agree |
 | Build a `.plugin` bundle for release | `python scripts/build-plugin.py` — output lands in `bundles/` |
-| Publish to npm | `cd packages/vibe-doc && npm publish` (workspace ships from this directory) |
+| Publish to npm | `cd packages/vibe-doc && npm publish` (builds and tests first). Publish **before** you promote the tag in the marketplace: the skills run that exact engine version |
+| Run the tests | `npm ci` at the repo root, then `npm test --workspace packages/vibe-doc` |
 | Edit a skill | `packages/vibe-doc/skills/{scan,generate,check}/SKILL.md` — agent reads these directly |
 | Edit the classification matrix | `packages/vibe-doc/skills/guide/references/documentation-matrix.md` (load-bearing — this is the thesis core) |
 | Edit a slash command | `packages/vibe-doc/commands/<name>.md` |

@@ -35,13 +35,18 @@ function removeProject(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-/** Run the built CLI from inside the project and require exit 0. */
-function vibeDoc(dir, args) {
+/** Run the built CLI from inside the project and return the raw result. */
+function runVibeDoc(dir, args) {
   const env = { ...process.env, NO_UPDATE_NOTIFIER: '1' };
   delete env.API_BASE_URL;
   delete env.NODE_ENV;
   delete env.VIBE_DOC_VERBOSE;
-  const result = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, env, encoding: 'utf8' });
+  return spawnSync(process.execPath, [CLI, ...args], { cwd: dir, env, encoding: 'utf8' });
+}
+
+/** Run the built CLI from inside the project and require exit 0. */
+function vibeDoc(dir, args) {
+  const result = runVibeDoc(dir, args);
   assert.equal(
     result.status,
     0,
@@ -91,6 +96,7 @@ function visibleText(sectionBody) {
 module.exports = {
   makeProject,
   removeProject,
+  runVibeDoc,
   vibeDoc,
   readGenerated,
   readState,

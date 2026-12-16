@@ -67,7 +67,7 @@ export function assessGaps(
 }
 
 const GENERATED_DIR = '/docs/generated/';
-const NEEDS_INPUT_MARKER = /<!--\s*NEEDS INPUT/;
+export const NEEDS_INPUT_MARKER = /<!--\s*NEEDS INPUT/;
 
 /**
  * Key for a generated doc: its path with forward slashes, lower case, and no

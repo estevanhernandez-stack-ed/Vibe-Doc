@@ -3,7 +3,6 @@
  * Determines if generated documentation is stale based on git commit history
  */
 
-import * as path from 'path';
 import simpleGit from 'simple-git';
 import { GeneratedDoc } from '../state/schema';
 
@@ -27,11 +26,22 @@ export async function isStale(
 ): Promise<boolean> {
   try {
     const staleness = await getStalenessInfo(doc, projectPath);
-    return staleness.commitsSince >= threshold;
+    if (staleness.commitsSince >= threshold) return true;
+
+    // In a shallow clone (the actions/checkout default) the history stops
+    // short, so a low count proves nothing. Say how to fix it.
+    const shallow = await simpleGit(projectPath).revparse(['--is-shallow-repository']);
+    if (shallow.trim() === 'true') {
+      throw new Error(
+        'this is a shallow clone, so commits cannot be counted. Fetch the full history ' +
+          '(actions/checkout: fetch-depth: 0, or git fetch --unshallow)'
+      );
+    }
+    return false;
   } catch (error) {
     // If we can't determine staleness, conservatively assume stale to prevent deploying with outdated docs
     console.warn(
-      `Failed to check staleness for ${doc.docType}: ${error}. Assuming stale for safety.`
+      `Failed to check staleness for ${doc.docType}: ${String(error).trim()}. Assuming stale for safety.`
     );
     return true;
   }
@@ -53,15 +63,18 @@ export async function getStalenessInfo(
     // Get the timestamp of the document generation
     const docDate = new Date(doc.generatedAt);
 
-    // Get all commits since that time
-    const log = await git.log({ from: doc.generatedAt });
+    // Count the commits made since then. `--since` takes a date. git.log's
+    // `from` takes a revision: given a date git fails, and every doc was
+    // reported stale.
+    const count = await git.raw(['rev-list', '--count', `--since=${docDate.toISOString()}`, 'HEAD']);
+    const commitsSince = parseInt(count.trim(), 10);
 
     // Calculate days since generation
     const now = new Date();
     const daysSince = Math.floor((now.getTime() - docDate.getTime()) / (1000 * 60 * 60 * 24));
 
     return {
-      commitsSince: log.total,
+      commitsSince,
       daysSince,
       isStale: false, // Will be set by isStale() function
     };
